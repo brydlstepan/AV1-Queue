@@ -21,7 +21,6 @@
     "qm-min": 4,
     "qm-max": 14,
     "tf-strength": 2,
-    "luminance-qp-bias": 10,
     "tune": 0
   },
   "nlmeans_tune": "none",

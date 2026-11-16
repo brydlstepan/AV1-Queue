@@ -21,7 +21,7 @@
     "enable-alt-cdef": 3,
     "qm-min": 4,
     "qm-max": 14,
-    "luminance-qp-bias": 10,
+    "luminance-qp-bias": 5,
     "tune": 0
   },
   "nlmeans_tune": "none",
