@@ -976,7 +976,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (Object.values(SUB_KIND_TOGGLE_IDS).includes(target.id)) persistSubKindsFromUi();
         // Naming toggles: UI only until Save
       } else {
-        target.value = target.getAttribute("data-default") || "auto";
+        // ?? not ||: a blank default (custom HandBrakeCLI path) is a real value
+        target.value = target.getAttribute("data-default") ?? "auto";
         if (target.id === "globalSsimu2") localStorage.setItem(SSIMU2_KEY, target.value);
         if (target.id === "globalSvtLp") localStorage.setItem(SVT_LP_KEY, target.value);
         if (target.id === "globalAudioFormat") {
@@ -1007,6 +1008,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const globalAutoPauseThr = document.getElementById("globalAutoPauseCpuThreshold");
   if (globalAutoPauseThr) {
     globalAutoPauseThr.addEventListener("input", () => syncPipelineFieldRow(globalAutoPauseThr));
+  }
+  const settingsHandbrakeCliPath = document.getElementById("settingsHandbrakeCliPath");
+  if (settingsHandbrakeCliPath) {
+    settingsHandbrakeCliPath.addEventListener("input", () => syncPipelineFieldRow(settingsHandbrakeCliPath));
   }
 
   const pipelineSettingsModal = document.getElementById("pipelineSettingsModal");
@@ -1049,7 +1054,8 @@ document.addEventListener("DOMContentLoaded", () => {
     allow_builtin_preset_edits: false,
     auto_pause_lock: false,
     auto_pause_cpu: false,
-    auto_pause_cpu_threshold: 50
+    auto_pause_cpu_threshold: 50,
+    handbrake_cli_path: ""
   };
   let pendingSecretClears = new Set();  // secret keys the user clicked Clear on (sent on Save)
   let pipelineSettingsSnapshot = null;
@@ -1179,6 +1185,11 @@ document.addEventListener("DOMContentLoaded", () => {
       localStorage.setItem(SVT_LOW_MEMORY_KEY, appSettings.svt_low_memory ? "1" : "0");
       syncPipelineFieldRow(lowMem);
     }
+    const hbCliPath = document.getElementById("settingsHandbrakeCliPath");
+    if (hbCliPath) {
+      hbCliPath.value = appSettings.handbrake_cli_path || "";
+      syncPipelineFieldRow(hbCliPath);
+    }
     const ssimu2Target = document.getElementById("globalSsimu2Target");
     if (ssimu2Target) {
       const n = Number(appSettings.ssimu2_target);
@@ -1280,18 +1291,21 @@ document.addEventListener("DOMContentLoaded", () => {
     return out;
   }
 
+  let lastSettingsSaveError = "";  // server's reason for the last failed save (shown by Save)
+
   async function persistAppSettings(partial) {
     try {
-      const res = await fetch("/api/settings", {
+      const data = await fetchJson("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(partial)
       });
-      const data = await res.json();
-      if (data.settings) appSettings = { ...appSettings, ...data.settings };
+      if (data && data.settings) appSettings = { ...appSettings, ...data.settings };
+      lastSettingsSaveError = "";
       return true;
     } catch (e) {
       console.warn("Could not save settings", e);
+      lastSettingsSaveError = e.message || String(e);
       return false;
     }
   }
@@ -1429,7 +1443,8 @@ document.addEventListener("DOMContentLoaded", () => {
       allow_builtin_preset_edits: toggleOn("globalAllowBuiltinPresetEdits"),
       auto_pause_lock: toggleOn("globalAutoPauseLock"),
       auto_pause_cpu: toggleOn("globalAutoPauseCpu"),
-      auto_pause_cpu_threshold: autoPauseThr
+      auto_pause_cpu_threshold: autoPauseThr,
+      handbrake_cli_path: (document.getElementById("settingsHandbrakeCliPath")?.value || "").trim()
     };
   }
 
@@ -1458,7 +1473,7 @@ document.addEventListener("DOMContentLoaded", () => {
     naming.pipeline = collectPipelineJobSettingsFromUi();
     const ok = await persistAppSettings(naming);
     if (!ok) {
-      await customAlert("Could not save settings.");
+      await customAlert(lastSettingsSaveError ? `Could not save settings: ${lastSettingsSaveError}` : "Could not save settings.");
       return;
     }
     pipelineSettingsSnapshot = takePipelineSettingsSnapshot();
@@ -3615,26 +3630,33 @@ document.addEventListener("DOMContentLoaded", () => {
   let folderPickerCurrent = null;   // null = drives list (nothing selectable)
   let folderPickerParent = null;
   let folderPickerResolve = null;
+  let folderPickerExe = false;      // true: pick an .exe file (custom HandBrakeCLI), not a folder
 
   async function loadFolderPicker(path) {
     try {
-      const data = await fetchJson(`/api/browse?dirs_only=true&path=${encodeURIComponent(path || "drives")}`);
+      const filter = folderPickerExe ? "exe_only=true" : "dirs_only=true";
+      const data = await fetchJson(`/api/browse?${filter}&path=${encodeURIComponent(path || "drives")}`);
       const atDrives = !data.parent_path && data.current_path === "This PC";
       folderPickerCurrent = atDrives ? null : data.current_path;
       folderPickerParent = data.parent_path || null;
       folderPickerPath.textContent = data.current_path;
+      // Exe mode: a click on an .exe picks it (the folder Select button is hidden)
       document.getElementById("btnFolderPickerSelect").disabled = !folderPickerCurrent;
       document.getElementById("btnFolderPickerUp").disabled = atDrives;
       const items = data.items || [];
       folderPickerList.innerHTML = items.length
         ? items.map(item => `
-          <div class="b-item" data-path="${escapeHtml(item.path)}">
-            <span>📁</span>
+          <div class="b-item" data-path="${escapeHtml(item.path)}" data-isdir="${item.is_dir ? "true" : "false"}">
+            <span>${item.is_dir ? "📁" : "⚙️"}</span>
             <span>${escapeHtml(item.name)}</span>
           </div>`).join("")
-        : `<div class="b-item" aria-disabled="true"><span>${escapeHtml(data.error || "No subfolders")}</span></div>`;
+        : `<div class="b-item" aria-disabled="true"><span>${escapeHtml(data.error || (folderPickerExe ? "No subfolders or .exe files" : "No subfolders"))}</span></div>`;
       folderPickerList.querySelectorAll(".b-item[data-path]").forEach(el => {
-        el.addEventListener("click", () => loadFolderPicker(el.getAttribute("data-path")));
+        el.addEventListener("click", () => {
+          const p = el.getAttribute("data-path");
+          if (el.getAttribute("data-isdir") === "false") closeFolderPicker(p);
+          else loadFolderPicker(p);
+        });
       });
     } catch (e) {
       console.error(e);
@@ -3643,8 +3665,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   /** Resolves to the chosen folder path, or null if cancelled. */
-  function pickFolder(startPath, title) {
+  function pickFolder(startPath, title, pickExe = false) {
     if (folderPickerResolve) folderPickerResolve(null);
+    folderPickerExe = !!pickExe;
+    document.getElementById("btnFolderPickerSelect").classList.toggle("hidden", folderPickerExe);
     document.getElementById("folderPickerTitle").textContent = title || "Select Folder";
     folderPickerModal.classList.remove("hidden");
     loadFolderPicker(startPath || localStorage.getItem(LAST_BROWSE_PATH_KEY) || "drives");
@@ -3669,7 +3693,7 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", async () => {
       const input = document.getElementById(btn.getAttribute("data-target"));
       if (!input) return;
-      const picked = await pickFolder(input.value.trim(), btn.getAttribute("data-title"));
+      const picked = await pickFolder(input.value.trim(), btn.getAttribute("data-title"), btn.getAttribute("data-pick") === "exe");
       if (picked) {
         input.value = picked;
         input.dispatchEvent(new Event("input", { bubbles: true }));

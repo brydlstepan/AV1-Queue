@@ -44,6 +44,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 HANDBRAKE_DIR = BASE_DIR / "bin" / "handbrake"
 HANDBRAKE_CLI = HANDBRAKE_DIR / "HandBrakeCLI.exe"
 
+
+def handbrake_cli() -> Path:
+    """The HandBrakeCLI to run: Settings → Custom HandBrakeCLI (experimental)
+    when set, else the setup-installed bin/handbrake/HandBrakeCLI.exe. A custom
+    path that has gone missing is returned as is (no silent fallback), so the
+    job fails instead of quietly encoding with a different build."""
+    from core.app_settings import load_settings
+
+    custom = str(load_settings().get("handbrake_cli_path") or "").strip()
+    return Path(custom) if custom else HANDBRAKE_CLI
+
 # "Encoding: task 1 of 1, 12.34 % (45.67 fps, avg 44.00 fps, ETA 00h12m34s)"
 # — the fps part only appears once HandBrake has a rate estimate.
 PROGRESS_RE = re.compile(
@@ -145,7 +156,7 @@ NLMEANS_TUNES = frozenset({"none", "film", "grain", "highmotion", "animation", "
 
 
 def handbrake_available() -> bool:
-    return HANDBRAKE_CLI.is_file()
+    return handbrake_cli().is_file()
 
 
 def _kbps(bitrate: Any, fallback: int) -> int:
@@ -302,7 +313,7 @@ def build_handbrake_command(
     """
     webm = str(container).lower() == "webm"
     cmd: List[str] = [
-        str(HANDBRAKE_CLI),
+        str(handbrake_cli()),
         "-i", str(input_file),
         "-o", str(output_file),
         "-f", "av_webm" if webm else "av_mp4",

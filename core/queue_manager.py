@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, Set, Tuple
 
 from core.handbrake_encode import (
+    HANDBRAKE_CLI,
     build_handbrake_command,
     handbrake_available,
+    handbrake_cli,
     hb_audio_track_numbers,
     parse_applied_crop,
     drop_crashing_svt_combos,
@@ -1520,6 +1522,8 @@ class QueueManager:
             nlmeans=cfg.get("nlmeans", JOB_CONFIG_DEFAULTS["nlmeans"]),
             nlmeans_tune=cfg.get("nlmeans_tune", JOB_CONFIG_DEFAULTS["nlmeans_tune"]),
         )
+        if Path(cmd[0]) != HANDBRAKE_CLI:
+            append_log(f"Custom HandBrakeCLI (Settings, experimental): {cmd[0]}", update_stage=False)
         append_log("HandBrakeCLI " + subprocess.list2cmdline(cmd[1:]), update_stage=False)
 
         t_enc = self._active_clock()
@@ -1776,6 +1780,10 @@ class QueueManager:
 
             settings_live = load_settings()
             if not handbrake_available():
+                if handbrake_cli() != HANDBRAKE_CLI:
+                    raise RuntimeError(
+                        f"Custom HandBrakeCLI not found: {handbrake_cli()} — fix or clear it in Settings."
+                    )
                 raise RuntimeError(
                     "HandBrakeCLI.exe missing from bin/handbrake/ — run setup.bat to install it."
                 )

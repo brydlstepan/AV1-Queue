@@ -89,7 +89,7 @@ AV1-Queue/
 
 **Autocrop** runs in HandBrake with `--crop-mode conservative` over 30 sampled frames (`--previews 30:0`; HandBrake's default is 10). Conservative keeps the least crop found, so a title that changes aspect ratio (IMAX sections, for example) keeps its full frame instead of losing picture. Tested on synthetic titles: with 30 samples a full-frame section only 3% of the runtime was kept; with the default 10 it was cropped away. The crop HandBrake applied is read back from its log (`parse_applied_crop`) for SSIMU2 and the job stats; if it can't be read, SSIMU2 is skipped for that job rather than scored on mismatched frames. **Settings → Autocrop black bars** off sends `--crop-mode none`.
 
-**HandBrakeCLI build.** `setup.bat` installs the x86_64 CLI from the repo's rolling `win` snapshot release and verifies it against the release's `sha256.txt`. Snapshots can change twice a week; setup never replaces an existing copy, so delete `bin/handbrake/` to move to a newer one.
+**HandBrakeCLI build.** `setup.bat` installs the x86_64 CLI from the repo's rolling `win` snapshot release and verifies it against the release's `sha256.txt`. Snapshots can change twice a week; setup never replaces an existing copy, so delete `bin/handbrake/` to move to a newer one. Settings → **Custom HandBrakeCLI (experimental)** points the encoder at another exe instead (see [Configuration](CONFIGURATION.md#app-settings)).
 
 ## Capabilities
 

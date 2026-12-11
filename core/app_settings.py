@@ -55,6 +55,9 @@ _DEFAULTS: Dict[str, Any] = {
     "auto_pause_lock": False,
     "auto_pause_cpu": False,
     "auto_pause_cpu_threshold": 50,
+    # Experimental: absolute path to another HandBrakeCLI.exe (e.g. an older or
+    # newer Tritium build); blank = bin/handbrake/HandBrakeCLI.exe
+    "handbrake_cli_path": "",
     # Pipeline + Test Mode settings (see PIPELINE_KEYS). Empty until the UI has
     # saved them once; queue jobs then follow these instead of a snapshot.
     "pipeline": {},

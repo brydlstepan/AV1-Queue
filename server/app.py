@@ -35,7 +35,7 @@ from core.presets_store import (
     load_presets,
     save_preset_file,
 )
-from core.handbrake_encode import handbrake_available
+from core.handbrake_encode import HANDBRAKE_CLI, handbrake_available, handbrake_cli
 from core.watch_folder import WatchFolderService
 from core.auto_pause import AutoPauseMonitor
 
@@ -56,7 +56,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[qos] Could not adjust process QoS: {e}")
     if not handbrake_available():
-        print("[!] bin/handbrake/HandBrakeCLI.exe is missing — run setup.bat; encodes will fail until it's installed")
+        if handbrake_cli() != HANDBRAKE_CLI:
+            print(f"[!] Custom HandBrakeCLI not found: {handbrake_cli()} — fix or clear it in Settings; encodes will fail")
+        else:
+            print("[!] bin/handbrake/HandBrakeCLI.exe is missing — run setup.bat; encodes will fail until it's installed")
+    elif handbrake_cli() != HANDBRAKE_CLI:
+        print(f"[!] Using custom HandBrakeCLI (experimental): {handbrake_cli()}")
     _restart_watch_service()
     auto_pause = AutoPauseMonitor(queue_mgr, load_settings)
     auto_pause.start()
@@ -255,6 +260,7 @@ class SettingsUpdateRequest(BaseModel):
     auto_pause_lock: Optional[bool] = None
     auto_pause_cpu: Optional[bool] = None
     auto_pause_cpu_threshold: Optional[int] = None
+    handbrake_cli_path: Optional[str] = None
     # Secret keys (SECRET_SETTINGS) to remove — a blank secret means "keep"
     clear_secrets: Optional[List[str]] = None
     # Pipeline + Test Mode settings (merged, validated in core/app_settings.py).
@@ -707,8 +713,28 @@ def _public_settings(data: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _validated_handbrake_cli_path(raw: Any, request: Request) -> str:
+    """Settings → Custom HandBrakeCLI: blank, or an existing .exe file. Whatever
+    is saved here gets executed for every encode, so only a loopback client (the
+    machine itself) may change it — a remote user signed in with Basic Auth
+    could otherwise make the server run any program on its disk."""
+    value = str(raw or "").strip().strip('"')
+    current = str(load_settings().get("handbrake_cli_path") or "").strip()
+    if value == current:
+        return value
+    client_host = request.client.host if request.client else None
+    if client_host not in ("127.0.0.1", "::1"):
+        raise HTTPException(status_code=403, detail="Custom HandBrakeCLI can only be changed from this PC")
+    if not value:
+        return ""
+    path = _resolved_user_path(value)
+    if path.suffix.lower() != ".exe" or not path.is_file():
+        raise HTTPException(status_code=400, detail=f"Custom HandBrakeCLI must be an existing .exe file: {path}")
+    return str(path)
+
+
 @app.post("/api/settings")
-async def update_settings(req: SettingsUpdateRequest):
+async def update_settings(req: SettingsUpdateRequest, request: Request):
     raw = req.model_dump()
     clear_secrets = raw.pop("clear_secrets", None) or []
     updates = {k: v for k, v in raw.items() if v is not None}
@@ -727,6 +753,8 @@ async def update_settings(req: SettingsUpdateRequest):
         updates["hour_format"] = fmt
     if "auto_pause_cpu_threshold" in updates and not 5 <= updates["auto_pause_cpu_threshold"] <= 95:
         raise HTTPException(status_code=400, detail="auto_pause_cpu_threshold must be 5–95")
+    if "handbrake_cli_path" in updates:
+        updates["handbrake_cli_path"] = _validated_handbrake_cli_path(updates["handbrake_cli_path"], request)
     try:
         data = save_settings(updates)
     except Exception as e:
@@ -756,8 +784,9 @@ def get_available_drives():
 
 
 @app.get("/api/browse")
-async def browse_directory(path: Optional[str] = None, dirs_only: bool = False):
-    """File/Directory navigation helper with drive selection (dirs_only: folder picker)."""
+async def browse_directory(path: Optional[str] = None, dirs_only: bool = False, exe_only: bool = False):
+    """File/Directory navigation helper with drive selection (dirs_only: folder
+    picker; exe_only: folders + .exe files, for the custom HandBrakeCLI picker)."""
     if not path or path == "" or path == "drives":
         drives = get_available_drives()
         return {
@@ -778,8 +807,11 @@ async def browse_directory(path: Optional[str] = None, dirs_only: bool = False):
         for entry in target.iterdir():
             try:
                 is_dir = entry.is_dir()
-                is_video = not dirs_only and entry.suffix.lower() in [".mkv", ".mp4", ".mov", ".avi", ".webm", ".ts", ".m2ts"]
-                if is_dir or is_video:
+                if exe_only:
+                    is_file_match = entry.suffix.lower() == ".exe"
+                else:
+                    is_file_match = not dirs_only and entry.suffix.lower() in [".mkv", ".mp4", ".mov", ".avi", ".webm", ".ts", ".m2ts"]
+                if is_dir or is_file_match:
                     items.append({
                         "name": entry.name,
                         "path": str(entry.resolve()),

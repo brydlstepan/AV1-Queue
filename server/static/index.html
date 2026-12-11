@@ -692,6 +692,24 @@ Default: None</span>
                   </button>
                 </div>
               </div>
+              <div class="setting-row setting-row--stack is-default" data-pipeline-key="handbrakeCliPath">
+                <div class="setting-row-head">
+                  <label class="setting-label" for="settingsHandbrakeCliPath">
+                    <span class="setting-label-text">Custom HandBrakeCLI (experimental)</span>
+                    <span class="setting-help" tabindex="0" aria-label="Help">
+                      <span class="setting-help-icon">?</span>
+                      <span class="setting-help-tip" role="tooltip">Advanced: encode with another HandBrakeCLI.exe instead of the one setup installed in bin/handbrake/ — e.g. an older or newer SVT-AV1-Tritium build to compare. Blank = the bundled build. It must accept the same options; presets aren't checked against it. If the file goes missing, encodes fail rather than fall back. Can only be changed from this PC. Each job log names the custom exe it used.</span>
+                    </span>
+                  </label>
+                  <button type="button" class="btn-reset-default pipeline-reset" data-target="settingsHandbrakeCliPath" title="Reset to default (bundled build)" aria-label="Reset to default">↺</button>
+                </div>
+                <div class="setting-control">
+                  <div class="input-with-browse">
+                    <input type="text" id="settingsHandbrakeCliPath" class="form-input pipeline-field" data-default="" placeholder="Blank = bin\handbrake\HandBrakeCLI.exe" autocomplete="off" spellcheck="false">
+                    <button type="button" class="btn btn-outline btn-browse-folder" data-target="settingsHandbrakeCliPath" data-pick="exe" data-title="Select HandBrakeCLI.exe" title="Browse…" aria-label="Browse for HandBrakeCLI.exe">…</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
