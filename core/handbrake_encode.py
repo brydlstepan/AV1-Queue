@@ -64,13 +64,6 @@ PROGRESS_RE = re.compile(
 
 _MIXDOWN = {6: "5point1", 2: "stereo", 1: "mono"}
 
-# SVT options Tritium 4.2.0 no longer has. HandBrake doesn't fail on them — it
-# logs "error parsing option …" and encodes without — so a preset that still
-# carries one silently loses the setting. Dropped here so the command (and the
-# HandBrake log) stays clean; the queue notes it in the job log.
-REMOVED_SVT_PARAMS = frozenset({"enable-daala-rd", "enable-daala-filtering"})
-
-
 def _svt_int(params: Dict[str, Any], key: str) -> Optional[int]:
     for k, v in (params or {}).items():
         if str(k).lstrip("-") == key:
@@ -81,33 +74,41 @@ def _svt_int(params: Dict[str, Any], key: str) -> Optional[int]:
     return None
 
 
-def drop_crashing_svt_combos(svt_params: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+def drop_crashing_svt_combos(
+    svt_params: Dict[str, Any], encoder_preset: Optional[int] = None
+) -> Tuple[Dict[str, Any], List[str]]:
     """
     (params safe to pass, notes for the job log). Combinations this
-    SVT-AV1-Tritium build can't encode are defused here, whatever the preset:
+    SVT-AV1-Tritium build can't encode are defused here:
 
     - enable-overlays=1 with enable-tf=3: HandBrake crashes (access violation)
       at presets 3 and 6 and hangs forever at preset 10 (tested on the bundled
       build). Overlays are dropped; TF mode 3 is the setting people pick on
       purpose (denoising), and overlays work with TF 0-2.
+    - enable-daala-rd=1 at SVT preset 6 or faster: HandBrake segfaults
+      (deterministic at presets 6 and 10 on the 20261130 build, Tritium
+      6ae295f870ed; presets 2, 4 and 5 encode fine). Dropped at those presets.
     """
     params = dict(svt_params or {})
     notes: List[str] = []
-    if _svt_int(params, "enable-overlays") == 1 and _svt_int(params, "enable-tf") == 3:
-        for k in [k for k in params if str(k).lstrip("-") == "enable-overlays"]:
+
+    def _drop(key: str) -> None:
+        for k in [k for k in params if str(k).lstrip("-") == key]:
             params.pop(k)
+
+    if _svt_int(params, "enable-overlays") == 1 and _svt_int(params, "enable-tf") == 3:
+        _drop("enable-overlays")
         notes.append(
             "enable-overlays ignored: with enable-tf 3 it crashes or hangs the "
             "encoder (SVT-AV1-Tritium bug) — turn one of them off in the preset"
         )
+    if _svt_int(params, "enable-daala-rd") == 1 and encoder_preset is not None and int(encoder_preset) >= 6:
+        _drop("enable-daala-rd")
+        notes.append(
+            f"enable-daala-rd ignored: at SVT preset {int(encoder_preset)} (6 or faster) it crashes "
+            "the encoder (SVT-AV1-Tritium bug) — use preset 5 or slower, or turn it off"
+        )
     return params, notes
-
-
-def split_removed_svt_params(svt_params: Dict[str, Any]) -> tuple:
-    """(params the encoder understands, sorted names of removed ones that were present)."""
-    kept = {k: v for k, v in (svt_params or {}).items() if str(k).lstrip("-") not in REMOVED_SVT_PARAMS}
-    dropped = sorted(str(k).lstrip("-") for k in (svt_params or {}) if str(k).lstrip("-") in REMOVED_SVT_PARAMS)
-    return kept, dropped
 
 # Frames HandBrake samples across the title for crop detection (its default
 # is 10). Tested with a synthetic title whose full-frame section was 3% of the

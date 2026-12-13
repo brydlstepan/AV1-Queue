@@ -23,7 +23,6 @@ from core.handbrake_encode import (
     hb_audio_track_numbers,
     parse_applied_crop,
     drop_crashing_svt_combos,
-    split_removed_svt_params,
     summarize_handbrake_log,
     target_box_for,
 )
@@ -1488,14 +1487,11 @@ class QueueManager:
             self.emit_event("job_update", job)
         partial = out_path.with_name(f"{out_path.stem}.partial{out_path.suffix}")
 
-        hb_params, removed_svt = split_removed_svt_params(svt_params)
-        if removed_svt:
-            append_log(
-                "Ignoring SVT option(s) removed in Tritium 4.2: " + ", ".join(removed_svt)
-                + " — edit the preset to clear them",
-                update_stage=False,
-            )
-        hb_params, combo_notes = drop_crashing_svt_combos(hb_params)
+        try:
+            enc_preset = int(cfg.get("preset", JOB_CONFIG_DEFAULTS["preset"]))
+        except (TypeError, ValueError):
+            enc_preset = None
+        hb_params, combo_notes = drop_crashing_svt_combos(svt_params, enc_preset)
         for note in combo_notes:
             append_log(f"WARNING: {note}", update_stage=False)
         # HandBrake leaves the AV1 chroma siting unset; take it from the source

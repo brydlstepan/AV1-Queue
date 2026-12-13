@@ -138,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentProbedMedia = null;
 
   // SVT-AV1-Tritium defaults and ranges, as of the encoder embedded in HandBrake
-  // (SVT-AV1-Tritium v4.2.0 "Ghost Robot"). Defaults come from the encoder's own
+  // (SVT-AV1-Tritium commit 6ae295f870ed, HandBrake build 20261130). Defaults come from the encoder's own
   // svt_av1_set_default_params; ranges from the errors the engine itself reports
   // for out-of-range values, cross-checked with Docs/Parameters.md (which lags the
   // code in places — e.g. it still lists enable-cdef as 0–1).
@@ -146,22 +146,23 @@ document.addEventListener("DOMContentLoaded", () => {
   // engine's parser rejects -1 for some of these), so only an explicit choice is written.
   // control: toggle (0/1), select (small int range), slider (wide bounded range), number (free / wide unbounded)
   // labels: optional {value: text} shown next to a select's numeric value.
+  // values: optional explicit list of a select's options (when min/max/step would offer invalid ones).
   // Labels are always the raw flag name (no --) — no separate human label field.
   // Basic tab already owns: --preset, --crf, --tune
   // Not exposed here, deliberately:
-  //  - lp / low-memory: owned by global Settings
+  //  - lp / low-memory / pin: owned by global Settings (pin: not offered)
   //  - zones: value is a structured frame-range/strength string, not a
   //    toggle/select/slider/number — doesn't fit this array's control shape.
   //    Hand-edit server/presets/builtin/<id>.json svt_params to add a raw "zones" string.
-  //  - roi-map-file, fgs-table, qpfile: file-path inputs, same shape problem.
+  //  - roi-map-file, fgs-table, qpfile: file-path inputs, same shape problem
+  //    (roi-map-block-size only matters with roi-map-file, so it's left out too).
+  //  - fgs-seed: comma-separated seed list, not a single value.
   //  - qindex-offsets, chroma-qindex-offsets, lambda-scale-factors,
   //    sframe-posi/-qp/-qp-offset, force-key-frames, frame-resz-*: comma-
   //    separated structured lists, not a single value.
   //  - recode-loop: no documented default/range — not worth guessing bounds for.
   //  - frame-resz-events/-denoms/-kf-denoms, lookahead: structured per-frame lists /
   //    "auto" can't be passed explicitly (lookahead's auto is -1, which the parser rejects).
-  //  Removed in 4.2.0 (the parser rejects them, HandBrake just drops them): enable-daala-rd,
-  //  enable-daala-filtering — see REMOVED_SVT_PARAMS in core/handbrake_encode.py.
   //  - rc, qp, tbr, mbr, use-q-file, max-qp, min-qp, undershoot-pct,
   //    overshoot-pct, mbr-overshoot-pct, minsection-pct, maxsection-pct,
   //    buf-sz, buf-initial-sz, buf-optimal-sz, pass, stats, passes: VBR/CBR
@@ -179,12 +180,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const ESSENTIAL_SVT_SETTINGS = [
     // Film Grain & Noise — AV1 film-grain signaling first, then the independent
     // noise-table family, then RD/filter noise adaptation.
-    { key: "film-grain", category: "Film Grain & Noise", control: "slider", min: 0, max: 50, step: 1, default: 0,
-      help: "Synthetic film grain. 0 = off; 1–50 = grain strength (and denoising level if film-grain-denoise is on)." },
+    { key: "film-grain", category: "Film Grain & Noise", control: "slider", min: -1, max: 50, step: 1, default: 0,
+      help: "Synthetic film grain. -1 = automatic: the encoder analyses the source's grain itself (strength via fgs-multiplier); 0 = off; 1–50 = grain strength (and denoising level if film-grain-denoise is on)." },
     { key: "film-grain-denoise", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
-      help: "Required for film-grain to have any visible effect. 0 = film-grain does nothing; 1 = denoises the source at the film-grain level and replaces it with synthetic grain (uses more CPU/RAM)." },
+      help: "Required for film-grain to have any visible effect. 0 = film-grain does nothing; 1 = denoises the source at the film-grain level and replaces it with synthetic grain (uses more CPU/RAM). With mc-denoise on and film-grain -1, mc-denoise does the denoising and this has no extra effect." },
+    { key: "fgs-multiplier", category: "Film Grain & Noise", control: "slider", min: 0, max: 2, step: 0.1, default: 1.0,
+      help: "Grain amplitude multiplier for film-grain -1 (automatic) only. 1 = as analysed; 0 disables grain synthesis; up to 2." },
     { key: "adaptive-film-grain", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 1,
       help: "Adapts film grain block size based on resolution." },
+    { key: "photon-noise", category: "Film Grain & Noise", control: "number", min: 0, max: 100000, step: 100, default: 0,
+      help: "Generates a grain table that simulates a camera sensor at this ISO, independent of film-grain. 0 = off; 1–100000 = ISO value." },
+    { key: "photon-noise-chroma", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Also applies the photon-noise table to chroma (scaled from luma). Only matters when photon-noise is set." },
     { key: "noise", category: "Film Grain & Noise", control: "number", min: 0, max: 200, step: 1, default: 0,
       help: "Generates a synthetic noise table independent of film-grain. 0 = off; 1–200 = strength." },
     { key: "noise-chroma", category: "Film Grain & Noise", control: "number", min: -1, max: 200, step: 1, default: -1,
@@ -197,6 +204,28 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Strength of noise normalization applied during rate-distortion decisions (0 = off)." },
     { key: "noise-adaptive-filtering", category: "Film Grain & Noise", control: "select", min: 0, max: 4, step: 1, default: 2,
       help: "Disables CDEF/restoration when noise is high. 0 off; 1 both; 2 default tune behavior; 3 CDEF only; 4 restoration only." },
+
+    // Motion-Compensated Denoise — the encoder's own temporal denoiser, run on the
+    // picture before encoding. Its tuning keys are ignored while mc-denoise is off.
+    { key: "mc-denoise", category: "Motion-Compensated Denoise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Motion-compensated temporal denoising of the picture before it is encoded (optional dfttest prefilter + motion search + degrain). Costly: not recommended above SVT preset 6. With film-grain -1 the grain is measured on the original pixels, so this works as the denoise half of denoise-and-regrain." },
+    { key: "mc-denoise-tr", category: "Motion-Compensated Denoise", control: "select", min: 1, max: 3, step: 1, default: 1,
+      help: "Temporal radius: how many frames before and after the current one are searched. Higher = stronger, slower." },
+    { key: "mc-denoise-thsad", category: "Motion-Compensated Denoise", control: "number", min: 0, max: 10000, step: 10, default: 100,
+      help: "SAD soft threshold (per 8×8 block, 8-bit scale): blocks at or above it don't contribute. Higher = stronger denoising, more risk of removing detail. 0 turns off the temporal contribution." },
+    { key: "mc-denoise-blksize", category: "Motion-Compensated Denoise", control: "select", min: 8, max: 32, step: 8, values: [8, 16, 32], default: 16,
+      help: "Analysis block size: 8×8, 16×16 or 32×32." },
+    { key: "mc-denoise-prefilter", category: "Motion-Compensated Denoise", control: "select", min: 0, max: 1, step: 1, default: 1,
+      labels: { "0": "original pixels", "1": "dfttest" },
+      help: "Spatial prefilter that guides the motion search. 0 = search on the original pixels; 1 = dfttest (default)." },
+    { key: "mc-denoise-sigma", category: "Motion-Compensated Denoise", control: "number", min: 1, max: 1000, step: 5, default: 50,
+      help: "Scale (percent) of the dfttest prefilter's noise sigma. Only used when mc-denoise-prefilter is 1." },
+    { key: "mc-denoise-thscd1", category: "Motion-Compensated Denoise", control: "number", min: 0, max: 10000, step: 10, default: 400,
+      help: "Per-block scene-change SAD threshold (same unit as mc-denoise-thsad)." },
+    { key: "mc-denoise-thscd2", category: "Motion-Compensated Denoise", control: "slider", min: 0, max: 100, step: 1, default: 51,
+      help: "Percent of blocks above mc-denoise-thscd1 needed to call a scene change (no denoising across it). 0 still needs one changed block; 100 needs every block." },
+    { key: "mc-denoise-limit", category: "Motion-Compensated Denoise", control: "slider", min: 0, max: 255, step: 1, default: 0,
+      help: "Maximum change to any pixel versus the source (8-bit scale). 0 = no limit; 1–255 = cap." },
 
     { key: "enable-dlf", category: "Loop Filters & Deringing", control: "select", min: 0, max: 3, step: 1, default: 1,
       help: "Deblocking loop filter control. 0 off; 1 on (default); 2 slower, more accurate filtering; 3 maximum accuracy (slowest)." },
@@ -229,6 +258,8 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Transform size/type bias. 0 off; 1 full; 2 size only; 3 interpolation only." },
     { key: "complex-hvs", category: "Transform & Mode Decision", control: "toggle", min: 0, max: 1, step: 1, default: 0,
       help: "Highest-complexity HVS model. Can improve psychovisual quality at extra CPU cost." },
+    { key: "light-rdoq", category: "Transform & Mode Decision", control: "toggle", min: 0, max: 1, step: 1, default: 1,
+      help: "Runs RDOQ lightly on chroma blocks with very low DC saturation, to prevent colour blotching. On by default." },
     { key: "cdef-scaling", category: "Loop Filters & Deringing", control: "slider", min: 1, max: 30, step: 1, default: 15,
       help: "Scales CDEF strength computation. 15 = 1× (default); 8 ≈ 0.5×; 30 = 2×; 1 = minimum. Ignored when CDEF is off, and forced to 15 while enable-alt-cdef is on." },
     { key: "auto-tiling", category: "Tiling, Decode & Screen Content", control: "toggle", min: 0, max: 1, step: 1, default: 1,
@@ -255,6 +286,10 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Alternative DLF trade-offs: typically weaker deblocking but better fidelity. Pair with enable-dlf 2 for best loop-filter quality (slower)." },
     { key: "enable-daala", category: "Loop Filters & Deringing", control: "select", min: 0, max: 4, step: 1, default: 0,
       help: "Daala perceptual distortion metric (frequency-domain masking). 0 off; 1 CDEF; 2 + TX search / MDS3; 3 + DCT TX; 4 + MDS0 / IFS RD / OBMC." },
+    { key: "enable-daala-rd", category: "Transform & Mode Decision", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Uses the Daala perceptual distortion metric in model RD (curve-fit) decisions, e.g. inter-intra mode selection. Crashes the encoder at SVT preset 6 and faster, so it is ignored there (the job log says so)." },
+    { key: "enable-daala-filtering", category: "Loop Filters & Deringing", control: "select", min: 0, max: 3, step: 1, default: 0,
+      help: "Uses the Daala perceptual distortion metric for in-loop filtering decisions. 0 off; 1 loop restoration; 2 + temporal filtering; 3 + deblocking." },
     { key: "fast-decode", category: "Tiling, Decode & Screen Content", control: "select", min: 0, max: 2, step: 1, default: 0,
       help: "Fast decoder levels. Higher values favor easier decode at some efficiency/quality cost." },
 
@@ -281,9 +316,9 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Constrains rate control to hit the target rate within each GOP individually, rather than averaging across the whole encode." },
     { key: "enable-qm", category: "Quantization Matrices", control: "toggle", min: 0, max: 1, step: 1, default: 1,
       help: "Enables quantization matrices, which bias quantization by frequency for better perceptual quality." },
-    { key: "qm-min", category: "Quantization Matrices", control: "select", min: 0, max: 15, step: 1, default: 6,
+    { key: "qm-min", category: "Quantization Matrices", control: "select", min: 0, max: 15, step: 1, default: 4,
       help: "Minimum quant-matrix flatness." },
-    { key: "qm-max", category: "Quantization Matrices", control: "select", min: 0, max: 15, step: 1, default: 10,
+    { key: "qm-max", category: "Quantization Matrices", control: "select", min: 0, max: 15, step: 1, default: 15,
       help: "Maximum quant-matrix flatness." },
     { key: "chroma-qm-min", category: "Quantization Matrices", control: "select", min: 0, max: 15, step: 1, default: 8,
       help: "Minimum chroma quant-matrix flatness." },
@@ -298,6 +333,8 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Adjusts temporal-filtering strength on non-keyframes (see kf-tf-strength for keyframes)." },
     { key: "luminance-qp-bias", category: "Rate Control & QP Bias", control: "number", min: 0, max: 100, step: 1, default: 0,
       help: "Biases a frame's QP based on its average luma value." },
+    { key: "low-q-taper", category: "Rate Control & QP Bias", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Stops blocks from being boosted to very low q: the boost tapers off below q11." },
     { key: "sharpness", category: "Rate Control & QP Bias", control: "select", min: -7, max: 7, step: 1, default: 1,
       help: "Biases the encoder toward decreased (negative) or increased (positive) sharpness." },
 
@@ -361,6 +398,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // def.category above; anything with an unlisted category sorts to the end).
   const SVT_CATEGORY_ORDER = [
     "Film Grain & Noise",
+    "Motion-Compensated Denoise",
     "Variance & Adaptive Quality",
     "Transform & Mode Decision",
     "Loop Filters & Deringing",
@@ -2211,7 +2249,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (def.control === "select") {
       const opts = [];
-      for (let v = def.min; v <= def.max + 1e-9; v = Math.round((v + def.step) * 1000) / 1000) {
+      const values = def.values || [];
+      if (!def.values) {
+        for (let v = def.min; v <= def.max + 1e-9; v = Math.round((v + def.step) * 1000) / 1000) values.push(v);
+      }
+      for (const v of values) {
         const selected = Number(cur) === Number(v) ? "selected" : "";
         opts.push(`<option value="${v}" ${selected}>${escapeHtml(svtValueLabel(def, v))}</option>`);
       }
