@@ -180,12 +180,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const ESSENTIAL_SVT_SETTINGS = [
     // Film Grain & Noise — AV1 film-grain signaling first, then the independent
     // noise-table family, then RD/filter noise adaptation.
-    { key: "film-grain", category: "Film Grain & Noise", control: "slider", min: -1, max: 50, step: 1, default: 0,
-      help: "Synthetic film grain. -1 = automatic: the encoder analyses the source's grain itself (strength via fgs-multiplier); 0 = off; 1–50 = grain strength (and denoising level if film-grain-denoise is on)." },
+    // UI-only switch, not an SVT flag: on = film-grain -1 (collectSvtOverrides / renderAdvancedSvtFields)
+    { key: "auto-film-grain", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Automatic film grain (film-grain -1): the encoder analyses the source's grain itself and picks the strength; scale it with fgs-multiplier. Disables the film-grain slider. Pairs with mc-denoise for denoise-and-regrain." },
+    { key: "film-grain", category: "Film Grain & Noise", control: "slider", min: 0, max: 50, step: 1, default: 0,
+      help: "Synthetic film grain. 0 = off; 1–50 = grain strength (and denoising level if film-grain-denoise is on). Disabled while auto-film-grain is on." },
     { key: "film-grain-denoise", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
       help: "Required for film-grain to have any visible effect. 0 = film-grain does nothing; 1 = denoises the source at the film-grain level and replaces it with synthetic grain (uses more CPU/RAM). With mc-denoise on and film-grain -1, mc-denoise does the denoising and this has no extra effect." },
     { key: "fgs-multiplier", category: "Film Grain & Noise", control: "slider", min: 0, max: 2, step: 0.1, default: 1.0,
-      help: "Grain amplitude multiplier for film-grain -1 (automatic) only. 1 = as analysed; 0 disables grain synthesis; up to 2." },
+      help: "Grain amplitude multiplier, only used while auto-film-grain is on. 1 = as analysed; 0 disables grain synthesis; up to 2." },
     { key: "adaptive-film-grain", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 1,
       help: "Adapts film grain block size based on resolution." },
     { key: "photon-noise", category: "Film Grain & Noise", control: "number", min: 0, max: 100000, step: 100, default: 0,
@@ -2291,6 +2294,15 @@ document.addEventListener("DOMContentLoaded", () => {
   // drops the option anyway (core/handbrake_encode.drop_crashing_svt_combos);
   // this just says so in the editor instead of silently.
   function syncSvtConflicts() {
+    // auto-film-grain replaces the film-grain strength
+    const autoGrain = document.getElementById("svt_auto-film-grain");
+    const grainRow = document.querySelector('.setting-row[data-svt-key="film-grain"]');
+    if (autoGrain && grainRow) {
+      const on = autoGrain.getAttribute("aria-checked") === "true";
+      grainRow.classList.toggle("is-disabled", on);
+      grainRow.querySelectorAll("input, button").forEach(el => { el.disabled = on; });
+    }
+
     const row = document.querySelector('.setting-row[data-svt-key="enable-overlays"]');
     if (!row) return;
     const ovDef = ESSENTIAL_SVT_SETTINGS.find(d => d.key === "enable-overlays");
@@ -2392,7 +2404,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     presetAdvancedFields.innerHTML = orderedCategories.map(cat => {
       const rowsHtml = byCategory.get(cat).map(def => {
-        const cur = Object.prototype.hasOwnProperty.call(ov, def.key) ? ov[def.key] : def.default;
+        const autoGrain = Number(ov["film-grain"]) === -1;
+        const cur = def.key === "auto-film-grain" ? (autoGrain ? 1 : 0)
+          : (def.key === "film-grain" && autoGrain) ? def.default
+          : Object.prototype.hasOwnProperty.call(ov, def.key) ? ov[def.key] : def.default;
         const atDefault = isSvtDefault(def, cur);
         const defaultHint = def.control === "toggle"
           ? (Number(def.default) === 1 ? "On" : "Off")
@@ -2486,6 +2501,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const val = normalizeSvtValue(def, getSvtInputValue(def));
       if (!isSvtDefault(def, val)) out[def.key] = val;
     });
+    if (out["auto-film-grain"]) out["film-grain"] = -1;
+    delete out["auto-film-grain"];
 
     // Basic-tab tune (Tritium default: tune=1/PSNR)
     const tune = Number(pEditTune?.value ?? 1);

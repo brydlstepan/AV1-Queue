@@ -3140,6 +3140,11 @@ select.form-input {
   gap: 10px;
 }
 
+/* SVT option overridden by another one (see syncSvtConflicts) */
+.setting-row.is-disabled .setting-control {
+  opacity: 0.5;
+}
+
 /* SVT option combination the encoder can't run (see syncSvtConflicts) */
 .setting-row.has-conflict {
   flex-wrap: wrap;
