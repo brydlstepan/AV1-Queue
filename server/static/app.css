@@ -831,6 +831,14 @@ body {
   cursor: default;
 }
 
+/* Encoding job fills left→right with its progress (--q-progress set in app.js) */
+.queue-card.is-encoding {
+  border-color: var(--accent-soft);
+  background: linear-gradient(to right,
+    var(--accent-soft) var(--q-progress, 0%),
+    var(--bg-level-1) var(--q-progress, 0%));
+}
+
 .queue-card.is-dragging {
   opacity: 0.55;
   border-color: var(--accent);

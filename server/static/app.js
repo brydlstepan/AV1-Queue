@@ -3172,6 +3172,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const cardClass = [
       "queue-card",
       isCancelled ? "is-cancelled" : "",
+      isActive ? "is-encoding" : "",
       canDrag ? "is-draggable" : "",
       canMove && !canDrag ? "is-drag-solo" : "",
     ].filter(Boolean).join(" ");
@@ -3180,7 +3181,7 @@ document.addEventListener("DOMContentLoaded", () => {
       : `<span class="queue-card-drag-handle" aria-hidden="true">⋮⋮</span>`;
 
     return `
-      <div class="${cardClass}" data-id="${job.id}">
+      <div class="${cardClass}" data-id="${job.id}"${isActive ? ` style="--q-progress: ${Number(job.progress) || 0}%"` : ""}>
         ${dragHandle}
         <div class="queue-card-left">
           <div class="q-filename" data-full-name="${escapeHtml(displayName)}" data-original-name="${escapeHtml(job.filename || "")}">${escapeHtml(displayName)}</div>
@@ -3230,6 +3231,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (data.progress !== undefined && data.progress !== null) {
       activePct.textContent = `${Math.round(data.progress)}%`;
       activeProgressFill.style.width = `${data.progress}%`;
+      // Keep the queue card's fill in step (and survive the next renderQueue)
+      if (activeJob) activeJob.progress = data.progress;
+      document.querySelector(`#queueList .queue-card[data-id="${data.id || queueState.currentJobId}"]`)
+        ?.style.setProperty("--q-progress", `${data.progress}%`);
     }
     if (data.fps !== undefined && data.fps !== null) {
       activeFps.textContent = Number(data.fps).toFixed(1);
