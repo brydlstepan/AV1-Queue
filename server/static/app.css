@@ -1257,8 +1257,9 @@ body {
 
 .browse-modal-window {
   width: min(860px, 94vw);
-  height: min(560px, 85vh);
-  max-height: min(560px, 85vh);
+  /* same height as the preset / settings modals (.modal-window-scrollable) */
+  height: min(860px, 92vh);
+  max-height: 92vh;
 }
 
 .browse-modal-body {

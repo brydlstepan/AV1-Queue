@@ -3668,16 +3668,24 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       document.querySelectorAll("#browserItemsList .b-item").forEach(el => {
-        el.addEventListener("click", async () => {
-          const isDir = el.getAttribute("data-isdir") === "true";
-          const p = el.getAttribute("data-path");
-          if (isDir) {
-            openBrowser(p);
-          } else {
-            document.querySelectorAll("#browserItemsList .b-item").forEach(b => b.classList.remove("active"));
-            el.classList.add("active");
-            inspectFile(p);
-          }
+        const isDir = el.getAttribute("data-isdir") === "true";
+        const p = el.getAttribute("data-path");
+        if (isDir) {
+          el.addEventListener("click", () => openBrowser(p));
+          return;
+        }
+        // Click toggles selection; double-click opens the per-file inspector
+        // (its two clicks toggle twice, leaving the selection as it was).
+        el.addEventListener("click", () => {
+          const cb = el.querySelector(".b-item-checkbox");
+          if (!cb) return;
+          cb.checked = !cb.checked;
+          toggleBrowserSelection(p, cb.checked);
+        });
+        el.addEventListener("dblclick", () => {
+          document.querySelectorAll("#browserItemsList .b-item").forEach(b => b.classList.remove("active"));
+          el.classList.add("active");
+          inspectFile(p);
         });
       });
     } catch (e) {
