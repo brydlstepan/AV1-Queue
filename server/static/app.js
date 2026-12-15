@@ -3203,7 +3203,7 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
         </div>
         <div class="queue-card-right">
-          ${canRequeue ? `<button class="btn btn-outline btn-sm btn-view-log-queue" data-id="${job.id}" title="Failure report" aria-label="Failure report">
+          ${canRequeue ? `<button class="btn btn-outline btn-sm btn-view-log-queue" data-id="${job.id}" title="Report" aria-label="Report">
             <svg class="btn-glyph" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3.5 1.5h6.2L13 4.8V14a.5.5 0 0 1-.5.5h-9A.5.5 0 0 1 3 14V2a.5.5 0 0 1 .5-.5zm6 .9V5h2.6L9.5 2.4zM5 7h6v1H5V7zm0 2.5h6v1H5v-1zm0 2.5h4v1H5v-1z"/></svg>
           </button>` : ""}
           ${canRequeue ? `<button class="btn btn-outline btn-sm btn-requeue-job" data-id="${job.id}" title="Reset to queue">↺ Reset</button>` : ""}

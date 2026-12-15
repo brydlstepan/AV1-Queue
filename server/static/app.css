@@ -2903,7 +2903,8 @@ select.form-input {
   color: #5ee0a0;
 }
 
-.history-card-right .btn-glyph {
+.history-card-right .btn-glyph,
+.queue-card-right .btn-glyph {
   width: 14px;
   height: 14px;
   display: block;
