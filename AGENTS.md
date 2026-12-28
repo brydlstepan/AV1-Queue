@@ -29,7 +29,7 @@ Single-pass only — **no** fast pass, metrics-driven CRF zones, or multi-pass A
 
 1. **Prepare** — HDR/DoVi analysis (skip / quarantine policy), audio selection, test segment — `core/queue_manager.py` / `core/pipeline.py`
 2. **Encode** — HandBrakeCLI: autocrop (`--crop-mode conservative --previews 30:0`, applied crop parsed back from its log for SSIMU2), resolution target as a box — `--maxWidth` + `--maxHeight` (fit inside 1920×1080 / 2560×1440 / 3840×2160, downscale only, shape kept: 2.40:1 at 1080p = 1920×800) + `--non-anamorphic` (square pixels always; not `--loose-anamorphic`, which adds a tiny non-1:1 SAR on odd crops, and never HandBrake's default auto anamorphic, which stretches pixels instead of scaling width), optional preset NLMeans denoise (`--nlmeans` / `--nlmeans-tune`), `svt_av1_10bit` with `--encoder-preset` / `-q`, preset `svt_params` as `-x`, `--hdr-dynamic-metadata`, audio → Opus (`eac3` per preset), MP4 (`-O`) or WebM
-3. **Verify & publish** — `*.partial.<ext>` → HDR check → rename into place
+3. **Verify & publish** — `*.partial.<ext>` → HDR check → comment tag (app version from git tags, preset; FFmpeg stream copy, best-effort) → rename into place
 4. **Subtitles (optional)** — Per-job `subtitle_tracks` (stream indices; missing = by language / kind rule, `[]` = none) read from the **original**, written beside the **output** under the output's name; optional OpenSubtitles fill, retimed to the audio's speech (`core/subtitle_sync.py`: offset + frame-rate speed, rejected if it doesn't hold across the film); background thread so the next job can start. Test Mode: only with `test_mode_subtitles` — same full-length extract + search, named after the test file (a "subtitles are found" check, not segment-timed)
 5. **SSIMU2 (optional)** — Post-encode score via Vship (GPU) or vszip (CPU)
 
@@ -50,7 +50,7 @@ These are product decisions, not preferences:
   - DoVi P7 / P8.1 → always encode base as HDR10; HandBrake carries the RPU by default (`--hdr-dynamic-metadata all`, P7 → 8.1; **Settings → Preserve Dolby Vision RPU**, best-effort — never blocks a job; toggle off to always discard it)
   - HDR10+ → HandBrake passthrough (not verifiable afterwards — bundled ffprobe can't read AV1 frame metadata)
   - HDR source whose output isn't HDR → output discarded, job fails
-- Chapters/subtitles and the source's container metadata (e.g. its release-name title) are stripped from the output; audio tracks are left unnamed (sidecars are separate)
+- Chapters/subtitles and the source's container metadata (e.g. its release-name title) are stripped from the output; audio tracks are left unnamed (sidecars are separate). The app writes only its own comment tag, never a title
 
 Full tables and rationale: `docs/ARCHITECTURE.md` → *Format philosophy* → *HDR & Dolby Vision*.
 

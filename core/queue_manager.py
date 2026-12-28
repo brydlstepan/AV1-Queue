@@ -23,6 +23,7 @@ from core.handbrake_encode import (
     hb_audio_track_numbers,
     parse_applied_crop,
     drop_crashing_svt_combos,
+    encode_comment,
     summarize_handbrake_log,
     target_box_for,
 )
@@ -1618,6 +1619,25 @@ class QueueManager:
             out_path = self._rename_for_output_hdr(
                 job, job_id, cfg, out_path, output_hdr_label(hdr_analysis, out_info), append_log
             )
+
+        comment = encode_comment(
+            cfg.get("preset_name"),
+            cfg.get("crf", JOB_CONFIG_DEFAULTS["crf"]),
+            cfg.get("preset", JOB_CONFIG_DEFAULTS["preset"]),
+            hb_log,
+        )
+        try:
+            tagged = self.pipeline.write_comment(
+                partial, comment, encode_temp_dir / "comment.log", self._cancel_event
+            )
+        except Exception as e:
+            # Never lose a finished encode over a comment
+            append_log(f"WARNING: couldn't write the comment tag, publishing without it: {e}", update_stage=False)
+        else:
+            if not tagged:
+                partial.unlink(missing_ok=True)
+                raise RuntimeError("Job cancelled.")
+            append_log(f"Comment tag: {comment}", update_stage=False)
 
         try:
             os.replace(str(partial), str(out_path))

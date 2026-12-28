@@ -830,6 +830,49 @@ class TranscodePipeline:
             log_fh.close()
         return partial
 
+    def write_comment(
+        self,
+        media: Path,
+        comment: str,
+        log_file: Path,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> bool:
+        """
+        Set the container's comment tag on ``media`` (MP4 / WebM). HandBrakeCLI
+        has no option for it, so FFmpeg stream-copies into a temp file beside it
+        that replaces ``media`` only when complete and still carrying the same
+        HDR / DoVi signalling. Returns False on cancel; raises on failure.
+        ``media`` is untouched in both cases.
+        """
+        media = Path(media)
+        tagged = media.with_name(f"{media.stem}.tagged{media.suffix}")
+        cmd = [
+            str(self.bin_dir / "ffmpeg.exe"), "-y", "-hide_banner", "-nostdin",
+            "-i", str(media), "-map", "0", "-map_metadata", "0", "-c", "copy",
+            "-metadata", f"comment={comment}",
+        ]
+        if media.suffix.lower() == ".mp4":
+            # unofficial: FFmpeg writes the DoVi configuration box only with it
+            cmd += ["-movflags", "+faststart", "-brand", "mp42", "-strict", "unofficial"]
+        try:
+            rc = self._run_to_log([*cmd, str(tagged)], log_file, cancel_event)
+            # Stop also kills FFmpeg directly, which can show up as a failed run
+            if rc is None or (cancel_event and cancel_event.is_set()):
+                return False
+            if rc != 0:
+                tail = log_file.read_text(encoding="utf-8", errors="replace").strip()[-300:]
+                raise RuntimeError(f"FFmpeg exit code {rc}: {tail}")
+            before, after = (
+                self.hdr_processor.analyze_hdr_and_dovi(p, use_filename=False) for p in (media, tagged)
+            )
+            for key in ("is_hdr", "is_dovi", "dovi_profile"):
+                if before.get(key) != after.get(key):
+                    raise RuntimeError(f"HDR signalling changed ({key})")
+            os.replace(tagged, media)
+            return True
+        finally:
+            tagged.unlink(missing_ok=True)
+
     def measure_final_ssimu2(
         self,
         source_file: Path,

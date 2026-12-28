@@ -37,6 +37,7 @@ Mapping from the job config:
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -212,6 +213,39 @@ _HB_NOTABLE_RE = re.compile(
 _HB_DECODER_RE = re.compile(r"(\S+)-decoder done: (\d+) frames, (\d+) decoder errors")
 _HB_FRAMES_RE = re.compile(r"vfr: (\d+) frames output, (\d+) dropped")
 _HB_TIMESTAMP_RE = re.compile(r"^\[\d{2}:\d{2}:\d{2}\]\s*")
+
+
+def app_version() -> str:
+    """The checkout's version from its git tags: "v1.0" on a tagged commit,
+    "v1.0-3-gabc1234" after it. Empty without git or a repo (ZIP download)."""
+    try:
+        r = subprocess.run(
+            ["git", "describe", "--tags", "--always", "--match", "v*"],
+            cwd=Path(__file__).resolve().parent.parent,
+            capture_output=True, text=True, timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+# Read once at startup, so it names the code that is running, not a later pull
+APP_VERSION = app_version()
+
+_HB_VERSION_RE = re.compile(r"\bHandBrake (\d\S*)")
+
+
+def encode_comment(preset_name: Any, crf: Any, svt_preset: Any, hb_log: str) -> str:
+    """The output file's comment tag: what made it and with which settings."""
+    m = _HB_VERSION_RE.search(hb_log or "")
+    return " | ".join([
+        f"AV1 Queue {APP_VERSION}".strip(),
+        f"preset: {str(preset_name or '').strip() or 'none'}",
+        f"CRF {float(crf):g}",
+        f"SVT preset {int(svt_preset)}",
+        *([f"HandBrake {m.group(1)}"] if m else []),
+    ])
 
 
 def summarize_handbrake_log(log_text: str, max_notes: int = 15) -> Dict[str, Any]:
