@@ -138,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentProbedMedia = null;
 
   // SVT-AV1-Tritium defaults and ranges, as of the encoder embedded in HandBrake
-  // (SVT-AV1-Tritium commit 6ae295f870ed, HandBrake build 20261130). Defaults come from the encoder's own
+  // (SVT-AV1-Tritium commit 257c36297b92, HandBrake build 20261226). Defaults come from the encoder's own
   // svt_av1_set_default_params; ranges from the errors the engine itself reports
   // for out-of-range values, cross-checked with Docs/Parameters.md (which lags the
   // code in places — e.g. it still lists enable-cdef as 0–1).
@@ -157,6 +157,8 @@ document.addEventListener("DOMContentLoaded", () => {
   //  - roi-map-file, fgs-table, qpfile: file-path inputs, same shape problem
   //    (roi-map-block-size only matters with roi-map-file, so it's left out too).
   //  - fgs-seed: comma-separated seed list, not a single value.
+  //  - mc-denoise-chain: a structured stage-chain string (overrides the flat
+  //    mc-denoise-* keys), same shape problem as zones — hand-edit svt_params.
   //  - qindex-offsets, chroma-qindex-offsets, lambda-scale-factors,
   //    sframe-posi/-qp/-qp-offset, force-key-frames, frame-resz-*: comma-
   //    separated structured lists, not a single value.
@@ -189,8 +191,8 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Required for film-grain to have any visible effect. 0 = film-grain does nothing; 1 = denoises the source at the film-grain level and replaces it with synthetic grain (uses more CPU/RAM). With mc-denoise on and film-grain -1, mc-denoise does the denoising and this has no extra effect." },
     { key: "fgs-multiplier", category: "Film Grain & Noise", control: "slider", min: 0, max: 2, step: 0.1, default: 1.0,
       help: "Grain amplitude multiplier, only used while auto-film-grain is on. 1 = as analysed; 0 disables grain synthesis; up to 2." },
-    { key: "adaptive-film-grain", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 1,
-      help: "Adapts film grain block size based on resolution." },
+    { key: "adaptive-film-grain", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Adapts film grain block size based on resolution. Off by default." },
     { key: "photon-noise", category: "Film Grain & Noise", control: "number", min: 0, max: 100000, step: 100, default: 0,
       help: "Generates a grain table that simulates a camera sensor at this ISO, independent of film-grain. 0 = off; 1–100000 = ISO value." },
     { key: "photon-noise-chroma", category: "Film Grain & Noise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
@@ -212,23 +214,23 @@ document.addEventListener("DOMContentLoaded", () => {
     // picture before encoding. Its tuning keys are ignored while mc-denoise is off.
     { key: "mc-denoise", category: "Motion-Compensated Denoise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
       help: "Motion-compensated temporal denoising of the picture before it is encoded (optional dfttest prefilter + motion search + degrain). Costly: not recommended above SVT preset 6. With film-grain -1 the grain is measured on the original pixels, so this works as the denoise half of denoise-and-regrain." },
-    { key: "mc-denoise-tr", category: "Motion-Compensated Denoise", control: "select", min: 1, max: 3, step: 1, default: 1,
-      help: "Temporal radius: how many frames before and after the current one are searched. Higher = stronger, slower." },
-    { key: "mc-denoise-thsad", category: "Motion-Compensated Denoise", control: "number", min: 0, max: 10000, step: 10, default: 100,
-      help: "SAD soft threshold (per 8×8 block, 8-bit scale): blocks at or above it don't contribute. Higher = stronger denoising, more risk of removing detail. 0 turns off the temporal contribution." },
-    { key: "mc-denoise-blksize", category: "Motion-Compensated Denoise", control: "select", min: 8, max: 32, step: 8, values: [8, 16, 32], default: 16,
-      help: "Analysis block size: 8×8, 16×16 or 32×32." },
+    { key: "mc-denoise-tr", category: "Motion-Compensated Denoise", control: "number", min: 1, max: 25, step: 1, default: 1,
+      help: "Temporal radius: how many frames before and after the current one are searched (1–25). Higher = stronger, slower." },
+    { key: "mc-denoise-thsad", category: "Motion-Compensated Denoise", control: "number", min: 0, max: 10000, step: 10, default: 400,
+      help: "SAD soft threshold: blocks at or above it don't contribute. Higher = stronger denoising, more risk of removing detail. 0 turns off the temporal contribution." },
+    { key: "mc-denoise-blksize", category: "Motion-Compensated Denoise", control: "select", min: 4, max: 128, step: 4, values: [4, 8, 16, 32, 64, 128], default: 16,
+      help: "Analysis block size, 4×4 to 128×128." },
     { key: "mc-denoise-prefilter", category: "Motion-Compensated Denoise", control: "select", min: 0, max: 1, step: 1, default: 1,
       labels: { "0": "original pixels", "1": "dfttest" },
-      help: "Spatial prefilter that guides the motion search. 0 = search on the original pixels; 1 = dfttest (default)." },
-    { key: "mc-denoise-sigma", category: "Motion-Compensated Denoise", control: "number", min: 1, max: 1000, step: 5, default: 50,
-      help: "Scale (percent) of the dfttest prefilter's noise sigma. Only used when mc-denoise-prefilter is 1." },
-    { key: "mc-denoise-thscd1", category: "Motion-Compensated Denoise", control: "number", min: 0, max: 10000, step: 10, default: 400,
-      help: "Per-block scene-change SAD threshold (same unit as mc-denoise-thsad)." },
-    { key: "mc-denoise-thscd2", category: "Motion-Compensated Denoise", control: "slider", min: 0, max: 100, step: 1, default: 51,
-      help: "Percent of blocks above mc-denoise-thscd1 needed to call a scene change (no denoising across it). 0 still needs one changed block; 100 needs every block." },
-    { key: "mc-denoise-limit", category: "Motion-Compensated Denoise", control: "slider", min: 0, max: 255, step: 1, default: 0,
-      help: "Maximum change to any pixel versus the source (8-bit scale). 0 = no limit; 1–255 = cap." },
+      help: "Spatial prefilter that guides the motion search. 0 = search on the original pixels (full range); 1 = dfttest (default)." },
+    { key: "mc-denoise-limit", category: "Motion-Compensated Denoise", control: "slider", min: 0, max: 255, step: 1, default: 255,
+      help: "Maximum change to any pixel versus the source (8-bit scale). 0 or 255 = no limit (default); 1–254 = cap." },
+    { key: "mc-denoise-comp-sharp", category: "Motion-Compensated Denoise", control: "slider", min: 0, max: 1, step: 0.1, default: 0,
+      help: "CAS sharpening applied to the motion-compensation reference before degraining. 0 = off; up to 1." },
+    { key: "mc-denoise-fast", category: "Motion-Compensated Denoise", control: "toggle", min: 0, max: 1, step: 1, default: 0,
+      help: "Faster motion search (reuses motion vectors; searches 10-bit sources at 8 bits). Degraining stays full precision. Off by default: can cost some quality." },
+    { key: "mc-denoise-mem-limit", category: "Motion-Compensated Denoise", control: "number", min: 0, max: 65536, step: 256, default: 0,
+      help: "Soft memory budget for the denoiser, in MiB. 0 = automatic, from resolution and temporal radius." },
 
     { key: "enable-dlf", category: "Loop Filters & Deringing", control: "select", min: 0, max: 3, step: 1, default: 1,
       help: "Deblocking loop filter control. 0 off; 1 on (default); 2 slower, more accurate filtering; 3 maximum accuracy (slowest)." },
@@ -264,7 +266,7 @@ document.addEventListener("DOMContentLoaded", () => {
     { key: "light-rdoq", category: "Transform & Mode Decision", control: "toggle", min: 0, max: 1, step: 1, default: 1,
       help: "Runs RDOQ lightly on chroma blocks with very low DC saturation, to prevent colour blotching. On by default." },
     { key: "cdef-scaling", category: "Loop Filters & Deringing", control: "slider", min: 1, max: 30, step: 1, default: 15,
-      help: "Scales CDEF strength computation. 15 = 1× (default); 8 ≈ 0.5×; 30 = 2×; 1 = minimum. Ignored when CDEF is off, and forced to 15 while enable-alt-cdef is on." },
+      help: "Scales CDEF strength computation. 15 = 1× (default); 8 ≈ 0.5×; 30 = 2×; 1 = minimum. Ignored when CDEF is off, and forced to 15 while enable-daala uses Daala for CDEF." },
     { key: "auto-tiling", category: "Tiling, Decode & Screen Content", control: "toggle", min: 0, max: 1, step: 1, default: 1,
       help: "Automatically sets tiles for the source resolution to improve decode performance with minimal efficiency loss." },
     { key: "enable-tf", category: "Temporal Filtering", control: "select", min: 0, max: 3, step: 1, default: 1,
@@ -273,7 +275,7 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Insert overlay pictures as an extra reference for the base layer." },
     { key: "enable-cdef", category: "Loop Filters & Deringing", control: "select", min: -1, max: 10, step: 1, default: -1,
       labels: { "-1": "auto", "0": "off" },
-      help: "Constrained Directional Enhancement Filter (deringing) level. -1 = auto (default, chosen by the preset, cheaper at fast presets); 0 = off; 1 = best quality, slowest; 2–10 = progressively cheaper searches. Overridden to 1 while enable-alt-cdef is 2 or 3." },
+      help: "Constrained Directional Enhancement Filter (deringing) level. -1 = auto (default, chosen by the preset, cheaper at fast presets); 0 = off; 1 = best quality, slowest; 2–10 = progressively cheaper searches." },
     { key: "enable-restoration", category: "Loop Filters & Deringing", control: "select", min: -1, max: 1, step: 1, default: -1,
       labels: { "-1": "auto", "0": "off", "1": "on" },
       help: "Loop restoration filter. -1 = auto (default, chosen by the preset); 0 = off; 1 = on." },
@@ -283,8 +285,9 @@ document.addEventListener("DOMContentLoaded", () => {
       help: "Dynamic GoP control." },
     { key: "scm", category: "Tiling, Decode & Screen Content", control: "select", min: 0, max: 3, step: 1, default: 2,
       help: "Screen content detection. 0 off, 1 on, 2 content-adaptive (default), 3 adaptive + anti-alias aware." },
-    { key: "enable-alt-cdef", category: "Loop Filters & Deringing", control: "select", min: 0, max: 3, step: 1, default: 0,
-      help: "Alternative CDEF trade-offs: typically weaker deringing but better fidelity. Higher values can raise distortion at fast presets. 2–3 force CDEF level 1 (best quality, slower), overriding enable-cdef. Any non-zero value also forces cdef-scaling to 15." },
+    { key: "enable-alt-cdef", category: "Loop Filters & Deringing", control: "select", min: -1, max: 4, step: 1, default: -1,
+      labels: { "-1": "auto", "0": "standard", "4": "perceptual" },
+      help: "CDEF strength selection. -1 = auto (4 for tune IQ, otherwise 0); 0 = standard search; 1 = luma 4/1, chroma 2/0; 2 = luma 4/0, chroma 2/0; 3 = luma 1/0, chroma off; 4 = perceptual prediction from the source only. 1–3 trade deringing for fidelity." },
     { key: "enable-alt-dlf", category: "Loop Filters & Deringing", control: "select", min: 0, max: 3, step: 1, default: 0,
       help: "Alternative DLF trade-offs: typically weaker deblocking but better fidelity. Pair with enable-dlf 2 for best loop-filter quality (slower)." },
     { key: "enable-daala", category: "Loop Filters & Deringing", control: "select", min: 0, max: 4, step: 1, default: 0,
@@ -2290,9 +2293,7 @@ document.addEventListener("DOMContentLoaded", () => {
     updatePresetCommandPreview();
   }
 
-  // Combinations this SVT-AV1-Tritium build crashes or hangs on. The encode
-  // drops the option anyway (core/handbrake_encode.drop_crashing_svt_combos);
-  // this just says so in the editor instead of silently.
+  // Greys out options another option overrides.
   function syncSvtConflicts() {
     // auto-film-grain replaces the film-grain strength
     const autoGrain = document.getElementById("svt_auto-film-grain");
@@ -2302,24 +2303,6 @@ document.addEventListener("DOMContentLoaded", () => {
       grainRow.classList.toggle("is-disabled", on);
       grainRow.querySelectorAll("input, button").forEach(el => { el.disabled = on; });
     }
-
-    const row = document.querySelector('.setting-row[data-svt-key="enable-overlays"]');
-    if (!row) return;
-    const ovDef = ESSENTIAL_SVT_SETTINGS.find(d => d.key === "enable-overlays");
-    const tfDef = ESSENTIAL_SVT_SETTINGS.find(d => d.key === "enable-tf");
-    const conflict = !!(ovDef && tfDef)
-      && Number(getSvtInputValue(ovDef)) === 1
-      && Number(getSvtInputValue(tfDef)) === 3;
-    let note = row.querySelector(".svt-conflict-note");
-    if (conflict && !note) {
-      note = document.createElement("div");
-      note.className = "svt-conflict-note";
-      note.textContent = "Ignored while enable-tf is 3 — this combination crashes or hangs the encoder. Turn one of them off.";
-      row.appendChild(note);
-    } else if (!conflict && note) {
-      note.remove();
-    }
-    row.classList.toggle("has-conflict", conflict);
   }
 
   const presetCommandPreviewBody = document.getElementById("presetCommandPreviewBody");

@@ -3154,15 +3154,3 @@ select.form-input {
 .setting-row.is-disabled .setting-control {
   opacity: 0.5;
 }
-
-/* SVT option combination the encoder can't run (see syncSvtConflicts) */
-.setting-row.has-conflict {
-  flex-wrap: wrap;
-}
-
-.svt-conflict-note {
-  flex: 1 0 100%;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--accent-amber);
-}

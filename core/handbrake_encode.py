@@ -81,13 +81,10 @@ def drop_crashing_svt_combos(
     (params safe to pass, notes for the job log). Combinations this
     SVT-AV1-Tritium build can't encode are defused here:
 
-    - enable-overlays=1 with enable-tf=3: HandBrake crashes (access violation)
-      at presets 3 and 6 and hangs forever at preset 10 (tested on the bundled
-      build). Overlays are dropped; TF mode 3 is the setting people pick on
-      purpose (denoising), and overlays work with TF 0-2.
     - enable-daala-rd=1 at SVT preset 6 or faster: HandBrake segfaults
       (deterministic at presets 6 and 10 on the 20261130 build, Tritium
-      6ae295f870ed; presets 2, 4 and 5 encode fine). Dropped at those presets.
+      6ae295f870ed, and still on 20261226 / 257c36297b92; presets 2, 4 and 5
+      encode fine). Dropped at those presets.
     """
     params = dict(svt_params or {})
     notes: List[str] = []
@@ -96,12 +93,6 @@ def drop_crashing_svt_combos(
         for k in [k for k in params if str(k).lstrip("-") == key]:
             params.pop(k)
 
-    if _svt_int(params, "enable-overlays") == 1 and _svt_int(params, "enable-tf") == 3:
-        _drop("enable-overlays")
-        notes.append(
-            "enable-overlays ignored: with enable-tf 3 it crashes or hangs the "
-            "encoder (SVT-AV1-Tritium bug) — turn one of them off in the preset"
-        )
     if _svt_int(params, "enable-daala-rd") == 1 and encoder_preset is not None and int(encoder_preset) >= 6:
         _drop("enable-daala-rd")
         notes.append(
